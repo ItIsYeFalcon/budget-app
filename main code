@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BudgetTracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body { background: #0a0a0a; color: #f0f0f0; font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #111; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+    input, select, button { font-family: 'DM Sans', sans-serif; }
+    input:focus, select:focus { outline: none; border-color: #00e676 !important; }
+    button:focus { outline: none; }
+    input[type=number]::-webkit-inner-spin-button { opacity: 0.4; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+```
+const ACCENT="#00e676",BG="#0a0a0a",SURFACE="#111111",SURFACE2="#1a1a1a",BORDER="#222222",TEXT="#f0f0f0",MUTED="#555";
+const CAT_COLORS={"Wonen":"#00e676","Boodschappen":"#f97316","Transport":"#38bdf8","Entertainment":"#a78bfa","Gezondheid":"#fb7185","Kleding":"#fbbf24","Uit eten":"#34d399","Sparen":"#00e676","Overig":"#94a3b8"};
+const DEFAULT_CATS=[{name:"Wonen",budget:700},{name:"Boodschappen",budget:250},{name:"Transport",budget:100},{name:"Entertainment",budget:80},{name:"Gezondheid",budget:50},{name:"Kleding",budget:60},{name:"Uit eten",budget:100},{name:"Sparen",budget:200},{name:"Overig",budget:80}];
+const TABS=["Dashboard","Transacties","Budget","Sparen","Historie"];
+const TAB_ICONS={"Dashboard":"◉","Transacties":"↕","Budget":"▦","Sparen":"◎","Historie":"◷"};
+const NL_MONTHS=["Januari","Februari","Maart","April","Mei","Juni","Juli","Augustus","September","Oktober","November","December"];
+
+function fmt(n){return"€"+Number(n||0).toFixed(2).replace(".",",").replace(/\B(?=(\d{3})+(?!\d))/g,".");}
+function toKey(y,m){return"bt_tx_"+y+"_"+m;}
+function parseKey(k){const p=k.split("_");return{year:parseInt(p[2]),month:parseInt(p[3])};}
+function nowYM(){const d=new Date();return{year:d.getFullYear(),month:d.getMonth()+1};}
+function ymLabel(y,m){return NL_MONTHS[m-1]+" "+y;}
+function prevYM(y,m){return m===1?{year:y-1,month:12}:{year:y,month:m-1};}
+function nextYM(y,m){return m===12?{year:y+1,month:1}:{year:y,month:m+1};}
+function isCurrentYM(y,m){const n=nowYM();return n.year===y&&n.month===m;}
+function getAllMonthKeys(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith("bt_tx_"))keys.push(k);}return keys.sort().reverse();}
+function load(key,fallback){try{const v=localStorage.getItem(key);return v?JSON.parse(v):fallback;}catch{return fallback;}}
+function save(key,val){try{localStorage.setItem(key,JSON.stringify(val));}catch{}}
+
+const inputSt={width:"100%",background:SURFACE2,border:"1px solid "+BORDER,color:TEXT,borderRadius:8,padding:"9px 12px",fontSize:14,marginBottom:8,display:"block"};
+
+function Card({color,style={},children}){return <div style={{background:SURFACE,borderRadius:10,borderLeft:"3px solid "+(color||ACCENT),padding:"14px 16px",...style}}>{children}</div>;}
+function Label({children,style={}}){return <div style={{fontFamily:"'Bebas Neue'",fontSize:12,letterSpacing:2,color:MUTED,...style}}>{children}</div>;}
+function TxRow({t,onDelete}){
+  const isOut=t.type==="uitgave";
+  const color=isOut?"#fb7185":ACCENT;
+  const catColor=CAT_COLORS[t.category]||MUTED;
+  return(
+    <div style={{display:"flex",alignItems:"center",gap:12,padding:"10px 0",borderBottom:"1px solid "+BORDER}}>
+      <div style={{width:36,height:36,borderRadius:8,background:color+"18",display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,flexShrink:0}}>{isOut?"💸":"💰"}</div>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:14,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{t.description||t.category}</div>
+        <div style={{fontSize:11,color:MUTED,marginTop:1}}>{isOut&&t.category&&<span style={{color:catColor}}>{"● "}</span>}{isOut?t.category:"Inkomst"}{" · "}{new Date(t.date+"T12:00:00").toLocaleDateString("nl-NL",{day:"numeric",month:"short"})}</div>
+      </div>
+      <div style={{fontFamily:"'Bebas Neue'",fontSize:17,color,flexShrink:0}}>{isOut?"-":"+"}{fmt(t.amount)}</div>
+      {onDelete&&<button onClick={onDelete} style={{background:"none",border:"none",color:"#333",cursor:"pointer",fontSize:20,padding:"0 2px",flexShrink:0,lineHeight:1}}>{"×"}</button>}
+    </div>
+  );
+}
+
+function App(){
+  const now=nowYM();
+  const [tab,setTab]=useState("Dashboard");
+  const [selYear,setSelYear]=useState(now.year);
+  const [selMonth,setSelMonth]=useState(now.month);
+  const [income,setIncome]=useState(()=>load("bt_income",2064));
+  const [cats,setCats]=useState(()=>load("bt_cats",DEFAULT_CATS));
+  const [savings,setSavings]=useState(()=>load("bt_savings",[]));
+  const txKey=toKey(selYear,selMonth);
+  const [txs,setTxs]=useState(()=>load(txKey,[]));
+
+  useEffect(()=>{setTxs(load(txKey,[]));},[txKey]);
+  useEffect(()=>save(txKey,txs),[txs,txKey]);
+  useEffect(()=>save("bt_income",income),[income]);
+  useEffect(()=>save("bt_cats",cats),[cats]);
+  useEffect(()=>save("bt_savings",savings),[savings]);
+
+  function goMonth(y,m){setSelYear(y);setSelMonth(m);}
+  const isCurrent=isCurrentYM(selYear,selMonth);
+  const n=nextYM(selYear,selMonth);
+  const canGoNext=!isCurrentYM(n.year,n.month)&&!isCurrent;
+
+  const totalSpent=txs.filter(t=>t.type==="uitgave").reduce((s,t)=>s+t.amount,0);
+  const extraIncome=txs.filter(t=>t.type==="inkomst").reduce((s,t)=>s+t.amount,0);
+  const totalIncome=income+extraIncome;
+  const balance=totalIncome-totalSpent;
+  const totalBudget=cats.reduce((s,c)=>s+c.budget,0);
+  const spentByCat={};
+  txs.filter(t=>t.type==="uitgave").forEach(t=>{spentByCat[t.category]=(spentByCat[t.category]||0)+t.amount;});
+
+  return(
+    <div style={{background:BG,minHeight:"100vh",maxWidth:480,margin:"0 auto",paddingBottom:72}}>
+      <div style={{padding:"18px 20px 10px",borderBottom:"1px solid "+BORDER,position:"sticky",top:0,background:BG,zIndex:10}}>
+        <div style={{fontFamily:"'Bebas Neue'",fontSize:24,letterSpacing:3,marginBottom:8}}>BUDGET<span style={{color:ACCENT}}>TRACKER</span></div>
+        <div style={{display:"flex",alignItems:"center",background:SURFACE,borderRadius:10,border:"1px solid "+BORDER,overflow:"hidden"}}>
+          <button onClick={()=>{const p=prevYM(selYear,selMonth);goMonth(p.year,p.month);}} style={{background:"none",border:"none",color:TEXT,cursor:"pointer",padding:"9px 16px",fontSize:20,lineHeight:1}}>{"‹"}</button>
+          <div style={{flex:1,textAlign:"center",fontFamily:"'Bebas Neue'",fontSize:15,letterSpacing:2,color:isCurrent?ACCENT:TEXT}}>
+            {ymLabel(selYear,selMonth)}
+            {isCurrent&&<span style={{fontSize:10,color:ACCENT,marginLeft:6,letterSpacing:1,verticalAlign:"middle"}}>HUIDIG</span>}
+          </div>
+          <button onClick={()=>{if(!isCurrent){const nx=nextYM(selYear,selMonth);goMonth(nx.year,nx.month);}}} style={{background:"none",border:"none",color:isCurrent?MUTED:TEXT,cursor:isCurrent?"not-allowed":"pointer",padding:"9px 16px",fontSize:20,lineHeight:1,opacity:isCurrent?0.25:1}}>{"›"}</button>
+        </div>
+      </div>
+
+      <div style={{padding:"16px 20px"}}>
+        {tab==="Dashboard"&&<Dashboard income={totalIncome} spent={totalSpent} balance={balance} totalBudget={totalBudget} cats={cats} spentByCat={spentByCat} txs={txs} incomeBase={income} setIncome={setIncome} isCurrent={isCurrent}/>}
+        {tab==="Transacties"&&<Transacties txs={txs} setTxs={setTxs} cats={cats} selYear={selYear} selMonth={selMonth} isCurrent={isCurrent}/>}
+        {tab==="Budget"&&<BudgetTab cats={cats} setCats={setCats} spentByCat={spentByCat}/>}
+        {tab==="Sparen"&&<SparenTab savings={savings} setSavings={setSavings}/>}
+        {tab==="Historie"&&<Historie income={income} cats={cats} onSelectMonth={(y,m)=>{goMonth(y,m);setTab("Dashboard");}}/>}
+      </div>
+
+      <div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:480,background:"#0e0e0e",borderTop:"1px solid "+BORDER,display:"flex",zIndex:20}}>
+        {TABS.map(t=>(
+          <button key={t} onClick={()=>setTab(t)} style={{flex:1,padding:"10px 2px 8px",background:"none",border:"none",borderTop:tab===t?"2px solid "+ACCENT:"2px solid transparent",color:tab===t?ACCENT:MUTED,cursor:"pointer",fontFamily:"'Bebas Neue'",fontSize:11,letterSpacing:1,transition:"color 0.15s"}}>
+            <div style={{fontSize:15,marginBottom:1}}>{TAB_ICONS[t]}</div>{t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Dashboard({income,spent,balance,totalBudget,cats,spentByCat,txs,incomeBase,setIncome,isCurrent}){
+  const [editIncome,setEditIncome]=useState(false);
+  const [incInput,setIncInput]=useState(String(incomeBase));
+  const pct=totalBudget>0?Math.min((spent/totalBudget)*100,100):0;
+  const barColor=pct>=90?"#fb7185":pct>=70?"#f97316":ACCENT;
+  const recent=[...txs].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,5);
+  const overCats=cats.map(c=>({...c,spent:spentByCat[c.name]||0})).filter(c=>c.spent>c.budget);
+  return(
+    <div>
+      <div style={{background:"linear-gradient(135deg,#00e676 0%,#00b85c 100%)",borderRadius:14,padding:"22px 20px 18px",marginBottom:14,position:"relative",overflow:"hidden"}}>
+        <div style={{position:"absolute",right:-30,top:-30,width:130,height:130,borderRadius:"50%",background:"rgba(0,0,0,0.07)"}}/>
+        <div style={{fontSize:11,color:"#005c2a",fontWeight:700,letterSpacing:1.5}}>BESCHIKBAAR SALDO</div>
+        <div style={{fontFamily:"'Bebas Neue'",fontSize:50,color:"#000",lineHeight:1,margin:"6px 0 14px"}}>{fmt(balance)}</div>
+        <div style={{display:"flex",gap:24}}>
+          <div><div style={{fontSize:10,color:"#005c2a",fontWeight:700,letterSpacing:1}}>INKOMSTEN</div><div style={{fontWeight:700,color:"#000",fontSize:15,marginTop:1}}>{fmt(income)}</div></div>
+          <div><div style={{fontSize:10,color:"#005c2a",fontWeight:700,letterSpacing:1}}>UITGAVEN</div><div style={{fontWeight:700,color:"#000",fontSize:15,marginTop:1}}>{fmt(spent)}</div></div>
+        </div>
+      </div>
+      {isCurrent&&(
+        <Card color="#2a2a2a" style={{marginBottom:12}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+            <span style={{fontSize:12,color:MUTED}}>Vast netto salaris</span>
+            {editIncome?(
+              <div style={{display:"flex",gap:8}}>
+                <input value={incInput} onChange={e=>setIncInput(e.target.value)} type="number" style={{width:90,...inputSt,marginBottom:0,padding:"4px 8px"}}/>
+                <button onClick={()=>{setIncome(parseFloat(incInput)||incomeBase);setEditIncome(false);}} style={{background:ACCENT,border:"none",borderRadius:6,padding:"4px 12px",fontWeight:700,cursor:"pointer",color:"#000",fontSize:13}}>OK</button>
+              </div>
+            ):(
+              <div style={{display:"flex",gap:10,alignItems:"center"}}>
+                <span style={{fontWeight:700,fontSize:15}}>{fmt(incomeBase)}</span>
+                <button onClick={()=>{setIncInput(String(incomeBase));setEditIncome(true);}} style={{background:SURFACE2,border:"1px solid "+BORDER,color:MUTED,borderRadius:6,padding:"3px 10px",cursor:"pointer",fontSize:12}}>Wijzig</button>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+      <Card color={barColor} style={{marginBottom:12}}>
+        <div style={{display:"flex",justifyContent:"space-between",marginBottom:8}}>
+          <span style={{fontSize:13,fontWeight:600}}>Budgetverbruik</span>
+          <span style={{fontFamily:"'Bebas Neue'",fontSize:18,color:barColor,letterSpacing:1}}>{pct.toFixed(0)}%</span>
+        </div>
+        <div style={{background:BORDER,borderRadius:4,height:8,overflow:"hidden"}}><div style={{height:"100%",width:pct+"%",borderRadius:4,background:barColor,transition:"width 0.5s ease"}}/></div>
+        <div style={{display:"flex",justifyContent:"space-between",marginTop:6,fontSize:11,color:MUTED}}><span>{fmt(spent)} uitgegeven</span><span>{fmt(totalBudget)} totaal budget</span></div>
+      </Card>
+      {overCats.length>0&&(
+        <div style={{marginBottom:4}}>
+          <Label style={{marginBottom:8}}>{"⚠ OVER BUDGET"}</Label>
+          {overCats.map(c=>(
+            <Card key={c.name} color="#fb7185" style={{marginBottom:8}}>
+              <div style={{display:"flex",justifyContent:"space-between"}}><span style={{fontWeight:600,fontSize:14}}>{c.name}</span><span style={{color:"#fb7185",fontWeight:700,fontSize:13}}>+{fmt(c.spent-c.budget)}</span></div>
+              <div style={{fontSize:11,color:MUTED,marginTop:2}}>{fmt(c.spent)} van {fmt(c.budget)} budget</div>
+            </Card>
+          ))}
+        </div>
+      )}
+      {recent.length>0&&<><Label style={{marginTop:16,marginBottom:4}}>RECENTE TRANSACTIES</Label>{recent.map(t=><TxRow key={t.id} t={t}/>)}</>}
+      {txs.length===0&&<div style={{textAlign:"center",color:MUTED,marginTop:50}}><div style={{fontFamily:"'Bebas Neue'",fontSize:22,letterSpacing:3,marginBottom:8}}>GEEN DATA</div><div style={{fontSize:13}}>Voeg transacties toe via<br/>het Transacties tabblad</div></div>}
+    </div>
+  );
+}
+
+function Transacties({txs,setTxs,cats,selYear,selMonth,isCurrent}){
+  const defaultDate=isCurrent?new Date().toISOString().slice(0,10):selYear+"-"+String(selMonth).padStart(2,"0")+"-01";
+  const [form,setForm]=useState({type:"uitgave",amount:"",description:"",category:cats[0]?.name||"",date:defaultDate});
+  const [filter,setFilter]=useState("alle");
+  function add(){if(!form.amount||isNaN(parseFloat(form.amount)))return;setTxs(prev=>[{...form,amount:parseFloat(form.amount),id:Date.now()},...prev]);setForm(f=>({...f,amount:"",description:""}));}
+  const sorted=[...(filter==="alle"?txs:txs.filter(t=>t.type===filter))].sort((a,b)=>new Date(b.date)-new Date(a.date));
+  return(
+    <div>
+      <Card color={ACCENT} style={{marginBottom:16}}>
+        <Label style={{marginBottom:12}}>NIEUWE TRANSACTIE</Label>
+        <div style={{display:"flex",gap:8,marginBottom:10}}>
+          {["uitgave","inkomst"].map(tp=>(
+            <button key={tp} onClick={()=>setForm(f=>({...f,type:tp}))} style={{flex:1,padding:"9px 0",borderRadius:8,border:"none",cursor:"pointer",fontWeight:700,fontSize:13,background:form.type===tp?(tp==="uitgave"?"#fb7185":ACCENT):SURFACE2,color:form.type===tp?"#000":MUTED}}>
+              {tp==="uitgave"?"💸  Uitgave":"💰  Inkomst"}
+            </button>
+          ))}
+        </div>
+        <input placeholder="Omschrijving" value={form.description} onChange={e=>setForm(f=>({...f,description:e.target.value}))} style={inputSt}/>
+        <div style={{display:"flex",gap:8,marginBottom:8}}>
+          <input placeholder="Bedrag (€)" value={form.amount} type="number" onChange={e=>setForm(f=>({...f,amount:e.target.value}))} style={{...inputSt,marginBottom:0,flex:1}}/>
+          <input type="date" value={form.date} onChange={e=>setForm(f=>({...f,date:e.target.value}))} style={{...inputSt,marginBottom:0,flex:1,colorScheme:"dark"}}/>
+        </div>
+        {form.type==="uitgave"&&<select value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value}))} style={{...inputSt,marginBottom:10}}>{cats.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}</select>}
+        <button onClick={add} style={{width:"100%",padding:"12px 0",background:ACCENT,border:"none",borderRadius:8,fontFamily:"'Bebas Neue'",fontSize:17,letterSpacing:2,cursor:"pointer",color:"#000"}}>TOEVOEGEN</button>
+      </Card>
+      <div style={{display:"flex",gap:6,marginBottom:14,alignItems:"center"}}>
+        {["alle","uitgave","inkomst"].map(f=>(
+          <button key={f} onClick={()=>setFilter(f)} style={{padding:"6px 14px",borderRadius:20,border:"1px solid "+(filter===f?ACCENT:BORDER),background:filter===f?ACCENT+"18":"none",color:filter===f?ACCENT:MUTED,cursor:"pointer",fontSize:12,fontWeight:600}}>
+            {f.charAt(0).toUpperCase()+f.slice(1)}
+          </button>
+        ))}
+        <span style={{marginLeft:"auto",color:MUTED,fontSize:12}}>{sorted.length} items</span>
+      </div>
+      {sorted.length===0&&<div style={{textAlign:"center",color:MUTED,fontSize:13,marginTop:30}}>Geen transacties gevonden</div>}
+      {sorted.map(t=><TxRow key={t.id} t={t} onDelete={()=>setTxs(prev=>prev.filter(x=>x.id!==t.id))}/>)}
+    </div>
+  );
+}
+
+function BudgetTab({cats,setCats,spentByCat}){
+  const [newName,setNewName]=useState("");
+  const [newAmt,setNewAmt]=useState("");
+  const total=cats.reduce((s,c)=>s+c.budget,0);
+  return(
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+        <Label>{"CATEGORIEËN"}</Label>
+        <span style={{fontSize:12,color:MUTED}}>Totaal <span style={{color:ACCENT,fontWeight:700}}>{fmt(total)}</span></span>
+      </div>
+      {cats.map(c=>{
+        const spent=spentByCat[c.name]||0,pct=c.budget>0?Math.min((spent/c.budget)*100,100):0,over=spent>c.budget,color=CAT_COLORS[c.name]||ACCENT;
+        return(
+          <Card key={c.name} color={over?"#fb7185":color} style={{marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+              <span style={{fontWeight:600,fontSize:14}}>{c.name}</span>
+              <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                <span style={{fontSize:12,color:over?"#fb7185":MUTED}}>{fmt(spent)} /</span>
+                <input type="number" value={c.budget} onChange={e=>setCats(prev=>prev.map(x=>x.name===c.name?{...x,budget:parseFloat(e.target.value)||0}:x))} style={{width:72,...inputSt,marginBottom:0,padding:"3px 6px",fontSize:13,textAlign:"right"}}/>
+                <button onClick={()=>setCats(prev=>prev.filter(x=>x.name!==c.name))} style={{background:"none",border:"none",color:"#444",cursor:"pointer",fontSize:18,lineHeight:1}}>{"×"}</button>
+              </div>
+            </div>
+            <div style={{background:BORDER,borderRadius:3,height:5,overflow:"hidden"}}><div style={{height:"100%",width:pct+"%",borderRadius:3,background:over?"#fb7185":color,transition:"width 0.4s ease"}}/></div>
+          </Card>
+        );
+      })}
+      <Card color="#2a2a2a" style={{marginTop:16}}>
+        <Label style={{marginBottom:10}}>NIEUWE CATEGORIE</Label>
+        <div style={{display:"flex",gap:8,alignItems:"center"}}>
+          <input placeholder="Naam" value={newName} onChange={e=>setNewName(e.target.value)} style={{...inputSt,flex:2,marginBottom:0}}/>
+          <input placeholder="€ Budget" type="number" value={newAmt} onChange={e=>setNewAmt(e.target.value)} style={{...inputSt,flex:1,marginBottom:0}}/>
+          <button onClick={()=>{if(!newName.trim()||!newAmt)return;setCats(prev=>[...prev,{name:newName.trim(),budget:parseFloat(newAmt)}]);setNewName("");setNewAmt("");}} style={{background:ACCENT,border:"none",borderRadius:8,padding:"9px 14px",fontFamily:"'Bebas Neue'",fontSize:18,cursor:"pointer",color:"#000"}}>+</button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function SparenTab({savings,setSavings}){
+  const [form,setForm]=useState({name:"",target:"",saved:""});
+  const totalTarget=savings.reduce((s,g)=>s+g.target,0),totalSaved=savings.reduce((s,g)=>s+g.saved,0);
+  return(
+    <div>
+      <div style={{display:"flex",gap:10,marginBottom:16}}>
+        {[["GESPAARD",fmt(totalSaved),ACCENT],["DOEL TOTAAL",fmt(totalTarget),TEXT]].map(([label,val,color])=>(
+          <div key={label} style={{flex:1,background:SURFACE,border:"1px solid "+BORDER,borderRadius:10,padding:"14px 16px"}}>
+            <div style={{fontSize:10,color:MUTED,letterSpacing:1,marginBottom:4}}>{label}</div>
+            <div style={{fontFamily:"'Bebas Neue'",fontSize:26,color}}>{val}</div>
+          </div>
+        ))}
+      </div>
+      <Label style={{marginBottom:12}}>SPAARDOELEN</Label>
+      {savings.length===0&&<div style={{textAlign:"center",color:MUTED,fontSize:13,margin:"20px 0"}}>Nog geen spaardoelen</div>}
+      {savings.map(g=>{
+        const pct=g.target>0?Math.min((g.saved/g.target)*100,100):0,done=pct>=100;
+        return(
+          <Card key={g.id} color={done?ACCENT:"#38bdf8"} style={{marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+              <span style={{fontWeight:600,fontSize:14}}>{done?"✅ ":""}{g.name}</span>
+              <button onClick={()=>setSavings(prev=>prev.filter(x=>x.id!==g.id))} style={{background:"none",border:"none",color:"#444",cursor:"pointer",fontSize:18}}>{"×"}</button>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+              <span style={{fontSize:12,color:MUTED}}>Gespaard:</span>
+              <input type="number" value={g.saved} onChange={e=>setSavings(prev=>prev.map(x=>x.id===g.id?{...x,saved:parseFloat(e.target.value)||0}:x))} style={{width:85,...inputSt,marginBottom:0,padding:"3px 7px",fontSize:13}}/>
+              <span style={{fontSize:12,color:MUTED}}>/ {fmt(g.target)}</span>
+              <span style={{marginLeft:"auto",fontFamily:"'Bebas Neue'",fontSize:16,color:done?ACCENT:"#38bdf8",letterSpacing:1}}>{pct.toFixed(0)}%</span>
+            </div>
+            <div style={{background:BORDER,borderRadius:3,height:6,overflow:"hidden"}}><div style={{height:"100%",width:pct+"%",borderRadius:3,background:done?ACCENT:"#38bdf8",transition:"width 0.4s ease"}}/></div>
+          </Card>
+        );
+      })}
+      <Card color="#2a2a2a" style={{marginTop:16}}>
+        <Label style={{marginBottom:10}}>NIEUW SPAARDOEL</Label>
+        <input placeholder="Naam (bijv. Vakantie)" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} style={inputSt}/>
+        <div style={{display:"flex",gap:8}}>
+          <input placeholder="Doelbedrag €" type="number" value={form.target} onChange={e=>setForm(f=>({...f,target:e.target.value}))} style={{...inputSt,flex:1,marginBottom:0}}/>
+          <input placeholder="Al gespaard €" type="number" value={form.saved} onChange={e=>setForm(f=>({...f,saved:e.target.value}))} style={{...inputSt,flex:1,marginBottom:0}}/>
+        </div>
+        <button onClick={()=>{if(!form.name||!form.target)return;setSavings(prev=>[...prev,{...form,id:Date.now(),target:parseFloat(form.target),saved:parseFloat(form.saved)||0}]);setForm({name:"",target:"",saved:""});}} style={{width:"100%",marginTop:10,padding:"12px 0",background:ACCENT,border:"none",borderRadius:8,fontFamily:"'Bebas Neue'",fontSize:17,letterSpacing:2,cursor:"pointer",color:"#000"}}>DOEL TOEVOEGEN</button>
+      </Card>
+    </div>
+  );
+}
+
+function Historie({income,cats,onSelectMonth}){
+  const allKeys=getAllMonthKeys();
+  const now=nowYM();
+  const currentKey=toKey(now.year,now.month);
+  const keysToShow=allKeys.includes(currentKey)?allKeys:[currentKey,...allKeys];
+  const months=keysToShow.map(k=>{
+    const {year,month}=parseKey(k);
+    const txs=load(k,[]);
+    const spent=txs.filter(t=>t.type==="uitgave").reduce((s,t)=>s+t.amount,0);
+    const extra=txs.filter(t=>t.type==="inkomst").reduce((s,t)=>s+t.amount,0);
+    const totalIncome=income+extra;
+    const totalBudget=cats.reduce((s,c)=>s+c.budget,0);
+    const pct=totalBudget>0?Math.min((spent/totalBudget)*100,100):0;
+    const spentByCat={};
+    txs.filter(t=>t.type==="uitgave").forEach(t=>{spentByCat[t.category]=(spentByCat[t.category]||0)+t.amount;});
+    const topCat=Object.entries(spentByCat).sort((a,b)=>b[1]-a[1])[0];
+    return{year,month,spent,totalIncome,saved:totalIncome-spent,pct,txCount:txs.length,topCat,totalBudget};
+  });
+
+  const withData=months.filter(m=>m.txCount>0);
+  const totalAllTime=withData.reduce((s,m)=>s+m.spent,0);
+  const totalSavedAll=withData.reduce((s,m)=>s+m.saved,0);
+  const avgSpent=withData.length>0?totalAllTime/withData.length:0;
+
+  if(months.every(m=>m.txCount===0)){
+    return(
+      <div style={{textAlign:"center",color:MUTED,marginTop:60}}>
+        <div style={{fontFamily:"'Bebas Neue'",fontSize:22,letterSpacing:3,marginBottom:8}}>GEEN GESCHIEDENIS</div>
+        <div style={{fontSize:13}}>Begin met transacties invoeren<br/>om hier je overzicht te zien</div>
+      </div>
+    );
+  }
+
+  return(
+    <div>
+      <div style={{display:"flex",gap:10,marginBottom:16}}>
+        <div style={{flex:1,background:SURFACE,border:"1px solid "+BORDER,borderRadius:10,padding:"14px 16px"}}>
+          <div style={{fontSize:10,color:MUTED,letterSpacing:1,marginBottom:4}}>TOTAAL UITGEGEVEN</div>
+          <div style={{fontFamily:"'Bebas Neue'",fontSize:22,color:"#fb7185"}}>{fmt(totalAllTime)}</div>
+          <div style={{fontSize:11,color:MUTED,marginTop:2}}>{withData.length} maanden</div>
+        </div>
+        <div style={{flex:1,background:SURFACE,border:"1px solid "+BORDER,borderRadius:10,padding:"14px 16px"}}>
+          <div style={{fontSize:10,color:MUTED,letterSpacing:1,marginBottom:4}}>TOTAAL OVERHOUDEN</div>
+          <div style={{fontFamily:"'Bebas Neue'",fontSize:22,color:totalSavedAll>=0?ACCENT:"#fb7185"}}>{fmt(totalSavedAll)}</div>
+          <div style={{fontSize:11,color:MUTED,marginTop:2}}>{"Ø "}{fmt(avgSpent)}/mnd</div>
+        </div>
+      </div>
+
+      <Label style={{marginBottom:12}}>ALLE MAANDEN — klik om te bekijken</Label>
+
+      {months.map(m=>{
+        const isCur=isCurrentYM(m.year,m.month);
+        const barColor=m.pct>=90?"#fb7185":m.pct>=70?"#f97316":ACCENT;
+        const leftover=m.saved;
+        const isEmpty=m.txCount===0;
+        return(
+          <button key={m.year+"-"+m.month} onClick={()=>onSelectMonth(m.year,m.month)}
+            style={{width:"100%",background:SURFACE,border:"1px solid "+(isCur?ACCENT:BORDER),borderLeft:"3px solid "+(isEmpty?"#2a2a2a":barColor),borderRadius:10,padding:"14px 16px",marginBottom:10,cursor:"pointer",textAlign:"left"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:isEmpty?0:8}}>
+              <div>
+                <div style={{fontFamily:"'Bebas Neue'",fontSize:16,letterSpacing:1.5,color:isCur?ACCENT:TEXT}}>
+                  {ymLabel(m.year,m.month)}
+                  {isCur&&<span style={{fontSize:10,color:ACCENT,marginLeft:6,letterSpacing:1,verticalAlign:"middle"}}>HUIDIG</span>}
+                </div>
+                <div style={{fontSize:11,color:MUTED,marginTop:2}}>
+                  {isEmpty?"Geen data":m.txCount+" transacties"+(m.topCat?" · Meest: "+m.topCat[0]:"")}
+                </div>
+              </div>
+              {!isEmpty&&(
+                <div style={{textAlign:"right"}}>
+                  <div style={{fontFamily:"'Bebas Neue'",fontSize:18,color:"#fb7185",letterSpacing:1}}>{fmt(m.spent)}</div>
+                  <div style={{fontSize:11,color:leftover>=0?ACCENT:"#fb7185",marginTop:1,fontWeight:600}}>{leftover>=0?"+":""}{fmt(leftover)}</div>
+                </div>
+              )}
+            </div>
+            {!isEmpty&&(
+              <div>
+                <div style={{background:BORDER,borderRadius:3,height:4,overflow:"hidden"}}><div style={{height:"100%",width:m.pct+"%",borderRadius:3,background:barColor}}/></div>
+                <div style={{fontSize:10,color:MUTED,marginTop:4}}>{m.pct.toFixed(0)}% van budget gebruikt</div>
+              </div>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+```
+
+  </script>
+</body>
+</html>
